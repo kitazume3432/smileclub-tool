@@ -383,10 +383,11 @@ const saveKT=()=>DB.set('koutei',KT).catch(()=>{});
 const STAGES=['完成','仕上工事','造作工事','基礎工事','準備工事'];
 let ktBase=46,ktRows=[],ktBid=null;
 const y0=()=>ktBase+1977; /* 46期=2023年7月始まり(49期=2026年7月〜2027年6月)。実際の紙面(2607・2609号)と照合して確認済み */
+const issueMS=()=>((+S.meta.year-y0())*12+(+S.meta.month-7))*4;
 const issueT=()=>((+S.meta.year-y0())*12+(+S.meta.month-7))*4+(KT.shift2===undefined?2:+KT.shift2);
 const tYM=t=>{const tot=y0()*12+6+Math.floor(t/4);return `${Math.floor(tot/12)}/${tot%12+1}`};
 const NONWORK=/申請|完成予定|外構/,FOUNDB=/基礎|着工|地盤|解体/,FINB=/仕上/;
-function judge(bs,t){
+function judge(bs,t,ms){
   if(!bs.length)return'';
   const lb=b=>String(b.label||'');
   const work=bs.filter(b=>!NONWORK.test(lb(b)));if(!work.length)return'';
@@ -396,8 +397,9 @@ function judge(bs,t){
   const mn=a=>Math.min(...a.map(b=>+b.start)),mx=a=>Math.max(...a.map(b=>+b.end));
   const found=fd.length?mn(fd):cp.length?mn(cp)-4:mn(work),end=mx(work);
   const cs=cp.length?mn(cp):found,ce=cp.length?mx(cp):end;
+  if(ms!==undefined&&end>=ms-4&&end<=ms+3)return'完成';   /* 前月〜発行月の末までに工事が終わる案件は「完成」 */
   if(t<found)return mn(bs)-t<=20?'準備工事':'';   /* 申請などの最初のバーが5か月以内 */
-  if(t>end)return t-end<=8?'完成':'';             /* 工事が終わって2か月以内 */
+  if(t>end)return'';
   if(t<cs)return'基礎工事';
   if(t<=ce)return'造作工事';
   return'仕上工事';
@@ -427,7 +429,7 @@ async function ktFetch(){
     const bp=(d.settings||[]).find(r=>r[0]==='basePeriod');ktBase=bp?+bp[1]||46:46;
     const t=issueT();const bars={};(d.bars||[]).forEach(b=>{(bars[b.rowId]=bars[b.rowId]||[]).push(b)});
     ktRows=(d.projects||[]).filter(p=>p.id&&p.name).map(p=>{const bs=bars[p.id]||[];
-      const auto=judge(bs,t);const st=bs.length?Math.min(...bs.map(b=>+b.start)):null,en=bs.length?Math.max(...bs.map(b=>+b.end)):null;
+      const auto=judge(bs,t,issueMS());const st=bs.length?Math.min(...bs.map(b=>+b.start)):null,en=bs.length?Math.max(...bs.map(b=>+b.end)):null;
       const reform=likelyReform(bs);return{id:p.id,order:+p.order||0,name:String(p.name),loc:cityOf(p.location),reform,parts:splitName(p.name),auto,range:bs.length?`${tYM(st)}〜${tYM(en)}`:'工程なし'}})
       .filter(r=>r.auto||KT.stage[r.id]).sort((a,b)=>a.order-b.order);
     msg.textContent=`${S.meta.year}年${S.meta.month}月号の基準日(${tYM(issueT())}月)時点で、建設中・準備中・最近完成の案件 ${ktRows.length}件を表示しています。`;
@@ -784,7 +786,7 @@ window.addEventListener('afterprint',renderPreview);
 })();
 
 /* ============ 自動更新チェック(GitHub Pagesで開いている場合) ============ */
-const APP_VERSION='2026.12.15-1';
+const APP_VERSION='2026.12.15-2';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{const r=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'});if(!r.ok)return;
