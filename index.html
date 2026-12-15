@@ -250,7 +250,7 @@ input[type=range]{flex:1}
 <div class="modal" id="ktModal" hidden><div class="mbox wide">
   <h3>工程表から建設中一覧を読み込む</h3>
   <div class="row"><label class="f" style="flex:3"><span>読み取り用スクリプトのURL(?key=… まで含めて貼り付け。このパソコンにだけ保存されます)</span><input type="text" id="ktUrl" autocomplete="off"></label>
-    <label class="f"><span>判定の基準日</span><select id="ktShift"><option value="0">発行月の初め</option><option value="-2">前月の中旬(原稿締切の頃)</option><option value="2">発行月の中旬</option></select></label>
+    <label class="f"><span>判定の基準日</span><select id="ktShift"><option value="2">発行月の中旬(標準)</option><option value="0">発行月の初め</option><option value="-2">前月の中旬(原稿締切の頃)</option></select></label>
     <button class="btn pri" data-act="ktFetch" style="align-self:flex-end">読み込む</button></div>
   <p class="help" id="ktMsg"></p><p class="help" id="ktMem" style="margin-top:-6px"></p>
   <div class="ktwrap" id="ktTable"></div>
@@ -318,7 +318,7 @@ function sampleState(){
   cs.stages[4].list='K.T様邸 みなかみ町\nY様邸 本庄早稲田\nK.R様邸 前橋市\nM.A様邸 伊勢崎市\nT.N様邸 沼田市\nK.S様邸 沼田市';
   ['A様邸(渋川市)','I様邸(前橋市)','I様邸(太田市)','H様邸(高崎市)'].forEach((c,i)=>cs.photos[i].cap=c);
   return {v:2,
-    meta:{year:2026,month:9,no:281,noAuto:true,order:'gf',bleed:false},
+    meta:{year:2026,month:9,no:281,noAuto:true,order:'fg',orderV2:1,bleed:false},
     theme:defTheme(),
     header:{yu:true,title:'Smile club',qrHome:'',qrInsta:'',qrLine:'',logo:null,logoText:'',postOffice:'',yuShape:'square',
       company:'株式会社 関工務所\n群馬県利根郡川場村谷地1950 / ☎0278-52-2239\n群馬県高崎市新保町271-1 / ☎027-386-3432'},
@@ -378,33 +378,46 @@ async function openFile(){
 
 /* ============ 工程表から読み込み ============ */
 const KT={url:'',shift:0,dict:{},over:{},stage:{},off:{}};
-async function loadKT(){try{const v=await DB.get('koutei');if(v)Object.assign(KT,v)}catch(e){}}
+async function loadKT(){try{const v=await DB.get('koutei');if(v)Object.assign(KT,v)}catch(e){}if(!KT.stageV2){KT.stage={};KT.stageV2=1;saveKT()}}
 const saveKT=()=>DB.set('koutei',KT).catch(()=>{});
 const STAGES=['完成','仕上工事','造作工事','基礎工事','準備工事'];
 let ktBase=46,ktRows=[],ktBid=null;
-const y0=()=>ktBase+1976; /* 例:46期=2022年7月始まり(50期=2026年7月) */
-const issueT=()=>((+S.meta.year-y0())*12+(+S.meta.month-7))*4+(+KT.shift||0);
+const y0=()=>ktBase+1977; /* 46期=2023年7月始まり(49期=2026年7月〜2027年6月)。実際の紙面(2607・2609号)と照合して確認済み */
+const issueT=()=>((+S.meta.year-y0())*12+(+S.meta.month-7))*4+(KT.shift2===undefined?2:+KT.shift2);
 const tYM=t=>{const tot=y0()*12+6+Math.floor(t/4);return `${Math.floor(tot/12)}/${tot%12+1}`};
+const NONWORK=/申請|完成予定|外構/,FOUNDB=/基礎|着工|地盤|解体/,FINB=/仕上/;
 function judge(bs,t){
   if(!bs.length)return'';
-  const st=Math.min(...bs.map(b=>+b.start)),en=Math.max(...bs.map(b=>+b.end));
-  if(t<st)return st-t<=24?'準備工事':'';
-  if(t>en)return t-en<=8?'完成':'';
-  const cp=bs.filter(b=>String(b.kind)==='carpenter');
-  if(cp.length){const cs=Math.min(...cp.map(b=>+b.start)),ce=Math.max(...cp.map(b=>+b.end));return t<cs?'基礎工事':t>ce?'仕上工事':'造作工事'}
-  const cur=String((bs.find(b=>+b.start<=t&&t<=+b.end)||{}).label||'');
-  return /基礎/.test(cur)?'基礎工事':/仕上/.test(cur)?'仕上工事':'造作工事';
+  const lb=b=>String(b.label||'');
+  const work=bs.filter(b=>!NONWORK.test(lb(b)));if(!work.length)return'';
+  let cp=work.filter(b=>String(b.kind)==='carpenter');
+  if(!cp.length)cp=work.filter(b=>lb(b)&&!FOUNDB.test(lb(b))&&!FINB.test(lb(b)));
+  const fd=work.filter(b=>FOUNDB.test(lb(b)));
+  const mn=a=>Math.min(...a.map(b=>+b.start)),mx=a=>Math.max(...a.map(b=>+b.end));
+  const found=fd.length?mn(fd):cp.length?mn(cp)-4:mn(work),end=mx(work);
+  const cs=cp.length?mn(cp):found,ce=cp.length?mx(cp):end;
+  if(t<found)return mn(bs)-t<=20?'準備工事':'';   /* 申請などの最初のバーが5か月以内 */
+  if(t>end)return t-end<=8?'完成':'';             /* 工事が終わって2か月以内 */
+  if(t<cs)return'基礎工事';
+  if(t<=ce)return'造作工事';
+  return'仕上工事';
 }
-function splitName(n){const c=String(n||'').replace(/[\s　]*様[\s　]*$/,'').trim();const ps=c.split(/[\s　]+/).filter(Boolean);return ps.length===2?ps:null}
+const likelyReform=bs=>bs.some(b=>/解体/.test(String(b.label||'')))||!bs.some(b=>/申請|基礎|着工|完成予定/.test(String(b.label||'')));
+function cityOf(l){l=String(l||'').replace(/[()（）\s　]/g,'').replace(/^.+?郡/,'');const m=l.match(/^(.+?[市町村])/);return m?m[1]:l}
+function splitName(n){const c=String(n||'').replace(/様.*$/,'').trim();const ps=c.split(/[\s　]+/).filter(Boolean);return ps.length===2?ps:null}
+const suffixOf=n=>/事務所/.test(n)?'様事務所':/工場/.test(n)?'様工場':/寮/.test(n)?'様寮':'様邸';
+const isOff=r=>KT.off[r.id]?true:(r.reform&&!KT.dict['#on:'+r.id]);
 function ktDisplay(r){
   if(KT.over[r.id])return KT.over[r.id];
   if(!r.parts)return'';
   const fi=KT.dict[r.parts[0]],gi=KT.dict[r.parts[1]];
+  const sf=suffixOf(r.name);
+  if(sf!=='様邸')return fi?fi+sf:'';   /* 事務所・工場などは苗字の頭文字だけ(例:K様事務所) */
   if(!fi||!gi)return'';
-  return (S.meta.order==='gf'?`${gi}.${fi}`:`${fi}.${gi}`)+'様邸';
+  return (S.meta.order==='gf'?`${gi}.${fi}`:`${fi}.${gi}`)+sf;
 }
 async function ktFetch(){
-  const msg=$('#ktMsg');KT.url=$('#ktUrl').value.trim();KT.shift=+$('#ktShift').value;saveKT();
+  const msg=$('#ktMsg');KT.url=$('#ktUrl').value.trim();KT.shift2=+$('#ktShift').value;saveKT();
   if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(KT.url)||!/key=/.test(KT.url)){msg.textContent='スクリプトのURL(最後に ?key=… が付いたもの)を貼り付けてください。';return}
   msg.textContent='読み込み中…';
   try{
@@ -415,7 +428,7 @@ async function ktFetch(){
     const t=issueT();const bars={};(d.bars||[]).forEach(b=>{(bars[b.rowId]=bars[b.rowId]||[]).push(b)});
     ktRows=(d.projects||[]).filter(p=>p.id&&p.name).map(p=>{const bs=bars[p.id]||[];
       const auto=judge(bs,t);const st=bs.length?Math.min(...bs.map(b=>+b.start)):null,en=bs.length?Math.max(...bs.map(b=>+b.end)):null;
-      return{id:p.id,order:+p.order||0,name:String(p.name),loc:String(p.location||''),parts:splitName(p.name),auto,range:bs.length?`${tYM(st)}〜${tYM(en)}`:'工程なし'}})
+      const reform=likelyReform(bs);return{id:p.id,order:+p.order||0,name:String(p.name),loc:cityOf(p.location),reform,parts:splitName(p.name),auto,range:bs.length?`${tYM(st)}〜${tYM(en)}`:'工程なし'}})
       .filter(r=>r.auto||KT.stage[r.id]).sort((a,b)=>a.order-b.order);
     msg.textContent=`${S.meta.year}年${S.meta.month}月号の基準日(${tYM(issueT())}月)時点で、建設中・準備中・最近完成の案件 ${ktRows.length}件を表示しています。`;
     ktRender();
@@ -423,9 +436,9 @@ async function ktFetch(){
 }
 function ktRender(){
   $('#ktTable').innerHTML=ktRows.length?`<table class="ktt"><thead><tr><th>載せる</th><th>案件名</th><th>姓の読み</th><th>名の読み</th><th>紙面の表示</th><th>市町村</th><th>工期</th><th>工程</th></tr></thead><tbody>${ktRows.map((r,i)=>{
-    const disp=ktDisplay(r),stage=KT.stage[r.id]||r.auto,on=!KT.off[r.id];
+    const disp=ktDisplay(r),stage=KT.stage[r.id]||r.auto,on=!isOff(r);
     const rd=k=>r.parts?`<input type="text" data-kt="read" data-i="${i}" data-part="${k}" value="${esc(KT.dict[r.parts[k]]||'')}" placeholder="${esc(r.parts[k])}" class="${KT.dict[r.parts[k]]?'':'need'}" style="width:90px">`:'';
-    return`<tr class="${on?'':'off'}"><td><input type="checkbox" data-kt="on" data-i="${i}" ${on?'checked':''}></td><td>${esc(r.name)}</td><td>${rd(0)}</td><td>${rd(1)}</td>
+    return`<tr class="${on?'':'off'}"><td><input type="checkbox" data-kt="on" data-i="${i}" ${on?'checked':''}></td><td>${esc(r.name)}${r.reform?'<br><small style="color:var(--muted)">リフォーム等?</small>':''}</td><td>${rd(0)}</td><td>${rd(1)}</td>
       <td><input type="text" data-kt="disp" data-i="${i}" value="${esc(disp)}" class="${disp?'':'need'}" placeholder="例:T.A様邸" style="width:120px"></td>
       <td><input type="text" data-kt="loc" data-i="${i}" value="${esc(r.loc)}" style="width:90px"></td><td style="white-space:nowrap">${r.range}</td>
       <td><select data-kt="stage" data-i="${i}">${STAGES.map(x=>`<option ${x===stage?'selected':''}>${x}</option>`).join('')}</select></td></tr>`}).join('')}</tbody></table>`:'<p class="help" style="padding:10px">該当する案件がありません。</p>';
@@ -450,6 +463,7 @@ async function ktFlush(){
 function ktMerge(m){
   const map={dict:'d',over:'o',stage:'s',off:'f'};
   for(const [t,pre] of Object.entries(map)){const srv=m[t]||{};
+    if(t==='stage'){const ok={};for(const k in srv){const v=String(srv[k]);if(v.startsWith('v2|'))ok[k]=v.slice(3)}KT.stage=Object.assign({},KT.stage,ok);for(const k in KT.stage)if(!(k in ok))ktPending['s:'+k]='v2|'+KT.stage[k];continue}
     for(const k in KT[t])if(!(k in srv))ktPending[pre+':'+k]=String(KT[t][k]); /* このパソコンにだけある記憶は送る */
     KT[t]=Object.assign({},KT[t],srv)}
   saveKT();
@@ -458,7 +472,7 @@ function ktApply(){
   ktFlush();
   const f=findBlock(ktBid);if(!f)return;const b=f.b;
   const lists={};STAGES.forEach(x=>lists[x]=[]);let miss=0;
-  ktRows.forEach(r=>{if(KT.off[r.id])return;const d=ktDisplay(r);if(!d){miss++;return}lists[KT.stage[r.id]||r.auto].push(`${d}${r.loc?' '+r.loc:''}`)});
+  ktRows.forEach(r=>{if(isOff(r))return;const d=ktDisplay(r);if(!d){miss++;return}lists[KT.stage[r.id]||r.auto].push(`${d}${r.loc?' '+r.loc:''}`)});
   if(miss&&!confirm(`紙面の表示(イニシャル)が空欄の案件が${miss}件あります。この${miss}件を除いて反映しますか？`))return;
   STAGES.forEach(x=>{let st=b.stages.find(s=>s.name.replace(/\s/g,'')===x||(x==='仕上工事'&&/仕上/.test(s.name)));if(!st){st={name:x,list:''};b.stages.push(st)}st.list=lists[x].join('\n')});
   $('#ktModal').hidden=true;save();renderEditor();renderPreview();
@@ -472,8 +486,8 @@ const ktInput=e=>{const t=e.target,k=t.dataset.kt;if(!k||t.type==='checkbox'||t.
   saveKT();};
 document.addEventListener('input',ktInput);document.addEventListener('change',ktInput);
 document.addEventListener('change',e=>{const t=e.target,k=t.dataset.kt;if(!k)return;const r=ktRows[+t.dataset.i];
-  if(k==='on'){if(t.checked){delete KT.off[r.id];ktQ('f:'+r.id,'')}else{KT.off[r.id]=1;ktQ('f:'+r.id,'1')}t.closest('tr').classList.toggle('off',!t.checked)}
-  if(k==='stage'){if(t.value===r.auto){delete KT.stage[r.id];ktQ('s:'+r.id,'')}else{KT.stage[r.id]=t.value;ktQ('s:'+r.id,t.value)}}
+  if(k==='on'){if(t.checked){delete KT.off[r.id];ktQ('f:'+r.id,'');if(r.reform){KT.dict['#on:'+r.id]='1';ktQ('d:#on:'+r.id,'1')}}else{KT.off[r.id]=1;ktQ('f:'+r.id,'1');if(KT.dict['#on:'+r.id]){delete KT.dict['#on:'+r.id];ktQ('d:#on:'+r.id,'')}}t.closest('tr').classList.toggle('off',!t.checked)}
+  if(k==='stage'){if(t.value===r.auto){delete KT.stage[r.id];ktQ('s:'+r.id,'')}else{KT.stage[r.id]=t.value;ktQ('s:'+r.id,'v2|'+t.value)}}
   saveKT();});
 
 /* ============ QR ============ */
@@ -666,7 +680,7 @@ function renderEditor(){
     <div class="add"><select id="addType" style="flex:1">${addOpts}</select><button class="btn pri" data-act="add">ブロックを追加</button></div>
   </section>
   <section class="sec"><h2><span class="n">05</span>保存・出力</h2>
-    ${sel('meta','order',m.order,'イニシャルの順番',{gf:'名.姓(青木 太郎 → T.A)',fg:'姓.名(青木 太郎 → A.T)'})}
+    ${sel('meta','order',m.order,'イニシャルの順番',{fg:'姓.名(青木 太郎 → A.T、紙面の標準)',gf:'名.姓(青木 太郎 → T.A)'})}
     <label class="chk" style="margin-bottom:10px"><input type="checkbox" data-scope="meta" data-path="bleed" ${m.bleed?'checked':''}>塗り足し3mmを付ける(プリントパック入稿用・216×303mm)</label>
     <p class="help">印刷画面で「送信先:PDFに保存」「余白:なし」「背景のグラフィック:オン」にするとPDFになります。</p>
     <div class="row"><button class="btn pri" data-act="print">印刷・PDF保存</button></div>
@@ -743,7 +757,7 @@ document.addEventListener('click',e=>{
     case 'export':exportJson();return;case 'exportOld':{const blob=new Blob([JSON.stringify(S)],{type:'application/json'});const u=URL.createObjectURL(blob);const x=document.createElement('a');x.href=u;x.download=`すまいるくらぶ_${S.meta.year}${String(S.meta.month).padStart(2,'0')}_No${S.meta.no}.json`;document.body.appendChild(x);x.click();x.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);return}
     case 'import':$('#importFile').click();return;
     case 'reset':if(!confirm('いまの内容を消してサンプルに戻します。必要なら先に「名前を付けて保存」で控えを取ってください。'))return;S=sampleState();fh=null;DB.set('fileHandle',null).catch(()=>{});ui.fileDirty=false;fileStatus();break;
-    case 'ktOpen':ktBid=el.dataset.bid;$('#ktUrl').value=KT.url;$('#ktShift').value=String(KT.shift||0);$('#ktModal').hidden=false;if(KT.url)ktFetch();else{$('#ktMsg').textContent='最初に、読み取り用スクリプトのURLを貼り付けて「読み込む」を押してください。';$('#ktTable').innerHTML=''}return;
+    case 'ktOpen':ktBid=el.dataset.bid;$('#ktUrl').value=KT.url;$('#ktShift').value=String(KT.shift2===undefined?2:KT.shift2);$('#ktModal').hidden=false;if(KT.url)ktFetch();else{$('#ktMsg').textContent='最初に、読み取り用スクリプトのURLを貼り付けて「読み込む」を押してください。';$('#ktTable').innerHTML=''}return;
     case 'ktFetch':ktFetch();return;
     case 'ktApply':ktApply();return;
     case 'ktClose':ktFlush();$('#ktModal').hidden=true;return;
@@ -754,7 +768,7 @@ document.addEventListener('click',e=>{
   }
   save();renderEditor();renderPreview();
 });
-function load(d){if(d.header&&!d.header.logo)d.header.logo=null;const rm=d.remote;d.theme=Object.assign(defTheme(),d.theme||{});d.pages=d.pages.map(p=>p.map(migrate));d.header=Object.assign(sampleState().header,d.header);if(rm)d.remote=rm;return d}
+function load(d){if(d.meta&&!d.meta.orderV2){d.meta.order='fg';d.meta.orderV2=1}if(d.header&&!d.header.logo)d.header.logo=null;const rm=d.remote;d.theme=Object.assign(defTheme(),d.theme||{});d.pages=d.pages.map(p=>p.map(migrate));d.header=Object.assign(sampleState().header,d.header);if(rm)d.remote=rm;return d}
 $('#importFile').addEventListener('change',e=>{const file=e.target.files[0];if(!file)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.pages||!d.meta)throw 0;delete d.remote;S=load(d);save();fileStatus();renderEditor();renderPreview()}catch(err){alert('このファイルは読み込めません。このツールで書き出したJSONファイルを選んでください。')}e.target.value=''};r.readAsText(file)});
 window.addEventListener('resize',schedulePreview);
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveFile(false)}});
@@ -770,7 +784,7 @@ window.addEventListener('afterprint',renderPreview);
 })();
 
 /* ============ 自動更新チェック(GitHub Pagesで開いている場合) ============ */
-const APP_VERSION='2026.10.26-2';
+const APP_VERSION='2026.12.15-1';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{const r=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'});if(!r.ok)return;
