@@ -201,6 +201,7 @@ input[type=range]{flex:1}
 .ktt select{padding:3px 4px;font-size:12px}
 .ktt tr.off td{opacity:.45}
 .ktt .need{border-color:var(--warn)}
+.ktt .guess{background:#fff3cd;color:#232323}
 .ktwrap{max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:6px;scrollbar-width:none}
 .ktwrap::-webkit-scrollbar{display:none}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50}
@@ -254,7 +255,7 @@ input[type=range]{flex:1}
     <button class="btn pri" data-act="ktFetch" style="align-self:flex-end">読み込む</button></div>
   <p class="help" id="ktMsg"></p><p class="help" id="ktMem" style="margin-top:-6px"></p>
   <div class="ktwrap" id="ktTable"></div>
-  <p class="help">読み(カナかローマ字の頭文字だけでも可)は一度入れれば、このパソコンに記憶され、次回からは自動で入ります。「表示」を直接書き換えることもできます(例:川場スキー場様寮)。工程の判定が違う場合は右の欄で変更してください。</p>
+  <p class="help">姓・名の頭文字は自動で入ります(黄色は1文字目からの推定なので確認してください)。違うときだけ、カナかローマ字で読みを入れ直してください。読み(カナかローマ字の頭文字だけでも可)は一度入れれば、このパソコンに記憶され、次回からは自動で入ります。「表示」を直接書き換えることもできます(例:川場スキー場様寮)。工程の判定が違う場合は右の欄で変更してください。</p>
   <div class="row"><button class="btn pri" data-act="ktApply">建設中一覧に反映</button><button class="btn" data-act="ktClose">閉じる</button></div>
 </div></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
@@ -406,13 +407,22 @@ function judge(bs,t,ms){
 }
 const likelyReform=bs=>bs.some(b=>/解体/.test(String(b.label||'')))||!bs.some(b=>/申請|基礎|着工|完成予定/.test(String(b.label||'')));
 function cityOf(l){l=String(l||'').replace(/[()（）\s　]/g,'').replace(/^.+?郡/,'');const m=l.match(/^(.+?[市町村])/);return m?m[1]:l}
-function splitName(n){const c=String(n||'').replace(/様.*$/,'').trim();const ps=c.split(/[\s　]+/).filter(Boolean);return ps.length===2?ps:null}
+/* 氏名の読み(頭文字)の辞書。工程表の今の案件はすべて登録済み。新しいお客様は1文字目から推定し、違えば読みを入力 */
+const SUR_INI={"廣澤": "H", "津久井": "T", "植松": "U", "八高": "Y", "水石": "M", "磯貝": "I", "下田": "S", "遠坂": "T", "中閑": "N", "茂木": "M", "卯木": "U", "眞庭": "M", "井上": "I", "内藤": "N", "上原": "U", "星野": "H", "岡田": "O", "染矢": "S", "根岸": "N", "佐藤": "S", "島崎": "S", "小池": "K", "蜂須": "H", "植村": "U", "小林": "K", "里見": "S", "中澤": "N", "齋藤": "S", "斎藤": "S", "斉藤": "S", "千木良": "C", "倉澤": "K", "河内": "K", "松井": "M", "増野": "M", "鈴木": "S", "橘": "T", "和田": "W", "廣岡": "H", "山本": "Y", "白坂": "S", "島田": "S", "嶋方": "S", "女屋": "O", "天田": "A", "原田": "H", "須藤": "S", "髙橋": "T", "高橋": "T", "都丸": "T", "諸田": "M", "大竹": "O", "小見": "O", "入澤": "I", "中島": "N", "伊勢田": "I", "清水": "S", "田原": "T", "綿貫": "W", "赤羽": "A", "新井": "A", "深澤": "F", "鹿沼": "K", "石戸": "I", "内田": "U", "秋葉": "A", "兵藤": "H", "河野": "K", "廣橋": "H", "萩原": "H", "戸丸": "T", "池田": "I", "増田": "M", "金井": "K", "中村": "N", "金城": "K", "大﨑": "O", "大崎": "O", "武田": "T", "矢島": "Y", "森": "M", "野口": "N", "古立": "F", "高木": "T", "宮子": "M", "竹ノ内": "T", "竹之内": "T", "北原": "K", "金子": "K", "関": "S", "町田": "M", "曽我部": "S", "小澤": "O", "飯塚": "I", "堀越": "H", "武井": "T", "森村": "M", "篠原": "S", "桂": "K", "今川": "I", "大塚": "O", "土屋": "T", "井田": "I", "八木": "Y", "松岡": "M", "髙瀬": "T", "高瀬": "T", "安達": "A", "吉澤": "Y", "宮田": "M", "石原": "I", "渡邉": "W", "渡辺": "W", "渡邊": "W", "藤井": "F", "田中": "T", "伊藤": "I", "山田": "Y", "中山": "N", "加藤": "K", "吉田": "Y", "山口": "Y", "松本": "M", "林": "H", "木村": "K", "山崎": "Y", "阿部": "A", "森田": "M", "石井": "I", "小川": "O", "後藤": "G", "岡本": "O", "長谷川": "H", "近藤": "K", "石川": "I", "前田": "M", "藤田": "F", "坂本": "S", "遠藤": "E", "青木": "A", "西村": "N", "福田": "F", "太田": "O", "三浦": "M", "藤原": "F", "岡崎": "O", "松田": "M", "中野": "N", "原": "H", "小野": "O", "田村": "T", "竹内": "T", "金田": "K", "中川": "N", "中西": "N", "今井": "I", "高田": "T", "丸山": "M", "上野": "U", "横山": "Y", "大野": "O", "宮崎": "M", "須田": "S", "角田": "K", "飯野": "I", "福島": "F", "磯部": "I", "長井": "N", "星": "H", "狩野": "K", "黒沢": "K", "黒澤": "K", "茂原": "M", "神沢": "K", "神澤": "K", "真下": "M", "品田": "S", "都筑": "T", "生方": "U", "奈良": "N", "富沢": "T", "富澤": "T", "関口": "S", "根津": "N", "新木": "A", "剣持": "K", "高井": "T", "井口": "I", "須永": "S", "反町": "S", "小暮": "K", "木暮": "K", "栗原": "K", "岩崎": "I", "阿久津": "A", "小山": "K", "大澤": "O", "大沢": "O", "北爪": "K", "吉沢": "Y", "宮下": "M", "宮内": "M", "荒井": "A", "荒木": "A", "新島": "N"};
+const GIV_INI={"達也": "T", "将太": "S", "弘太": "K", "啓輔": "K", "清治": "S", "僚佑": "R", "瑞貴": "M", "淳一": "J", "千紘": "C", "克浩": "K", "和也": "K", "豊": "Y", "優": "Y", "亨": "T", "大明": "H", "隆太郎": "R", "卓也": "T", "輝": "H", "泰義": "Y", "航平": "K", "晶浩": "A", "誠": "M", "浩之": "H", "真一": "S", "岳夫": "T", "逸雄": "I", "澄夫": "S", "憲司": "K", "瞳": "H", "佑太": "Y", "拓海": "T", "崇史": "T", "紘平": "K", "健太郎": "K", "昌綱": "M", "圭祐": "K", "洸": "K", "輔紘": "S", "徹也": "T", "俊介": "S", "耕二": "K", "光": "H", "俊之": "T", "巧光": "Y", "義人": "Y", "洋平": "Y", "隼": "H", "康之": "Y", "俊彦": "T", "紘隆": "H", "正次郎": "S", "聡史": "S", "美沙子": "M", "貴史": "T", "祥平": "S", "啓史": "H", "明美": "A", "泰": "Y", "孝大": "K", "幸生": "Y", "則之": "N", "太郎": "T", "圭太": "K", "壮太郎": "S", "雄介": "Y", "浩史": "H", "大樹": "D", "寛山": "K", "一郎": "I", "健人": "K", "久夫": "H", "仁": "H", "幸夫": "Y", "貴之": "T", "英行": "H", "槙平": "S", "貴典": "T", "毅": "T", "新之助": "S", "七世": "N", "伸弥": "S", "涼太": "R", "あゆみ": "A", "旭洋": "T", "拓也": "T", "忠幸": "T", "周": "S", "和幸": "K", "光男": "M", "宏江": "H", "郁人": "F", "健太": "K", "宏基": "H", "佳尚": "Y", "浩哉": "H", "幸平": "K", "惇": "A", "諒": "R", "直輝": "N", "知幸": "T", "麻弥斗": "M", "柚貴": "Y", "友紀": "Y", "修平": "S", "有理雄": "Y", "翔太郎": "S", "麻美": "A", "廉": "R", "晃頌": "A", "佑斗": "Y", "高秀": "T", "悠太": "Y", "紀明": "N", "孝博": "T", "直哉": "N", "勇士": "Y", "量": "R", "湧太": "Y", "弘基": "H", "恭平": "K", "かつ子": "K"};
+const SUR1={"高": "T", "髙": "T", "小": "K", "佐": "S", "鈴": "S", "田": "T", "中": "N", "山": "Y", "伊": "I", "渡": "W", "加": "K", "吉": "Y", "松": "M", "井": "I", "木": "K", "斎": "S", "齋": "S", "清": "S", "森": "M", "池": "I", "石": "I", "前": "M", "藤": "F", "岡": "O", "長": "N", "村": "M", "近": "K", "坂": "S", "遠": "E", "青": "A", "西": "N", "福": "F", "太": "O", "三": "M", "原": "H", "川": "K", "千": "C", "野": "N", "武": "T", "大": "O", "上": "U", "金": "K", "新": "A", "宮": "M", "北": "K", "関": "S", "今": "I", "土": "T", "八": "Y", "安": "A", "飯": "I", "堀": "H", "桂": "K", "篠": "S", "矢": "Y", "古": "F", "兵": "H", "河": "K", "秋": "A", "鹿": "K", "深": "F", "赤": "A", "綿": "W", "都": "T", "諸": "M", "須": "S", "天": "A", "白": "S", "和": "W", "倉": "K", "里": "S", "茂": "M", "内": "U", "根": "N", "染": "S", "島": "S", "嶋": "S", "眞": "M", "真": "M", "星": "H", "津": "T", "植": "U", "水": "M", "磯": "I", "下": "S", "廣": "H", "広": "H", "入": "I", "戸": "T", "増": "M", "萩": "H", "竹": "T", "町": "M", "曽": "S", "黒": "K", "栗": "K", "荒": "A", "横": "Y", "丸": "M", "岩": "I", "平": "H", "菅": "S", "工": "K", "久": "K", "神": "K", "品": "S", "奈": "N", "富": "T", "剣": "K", "阿": "A", "後": "G", "角": "K", "生": "U", "反": "S", "宇": "U", "江": "E", "永": "N", "浅": "A", "房": "F", "梅": "U", "桑": "K", "柳": "Y", "柴": "S", "尾": "O", "東": "H", "南": "M", "岸": "K", "国": "K", "狩": "K"};
+const GIV1={"翔": "S", "悠": "Y", "健": "K", "拓": "T", "太": "T", "和": "K", "直": "N", "雄": "Y", "浩": "H", "誠": "M", "隆": "T", "祐": "Y", "佑": "Y", "優": "Y", "涼": "R", "蓮": "R", "颯": "S", "陽": "H", "翼": "T", "結": "Y", "美": "M", "真": "M", "達": "T", "将": "S", "弘": "H", "啓": "K", "清": "K", "瑞": "M", "淳": "J", "千": "C", "克": "K", "豊": "Y", "亨": "T", "卓": "T", "泰": "Y", "航": "K", "晶": "A", "岳": "T", "崇": "T", "紘": "H", "圭": "K", "徹": "T", "耕": "K", "俊": "S", "義": "Y", "洋": "Y", "康": "Y", "聡": "S", "貴": "T", "祥": "S", "明": "A", "孝": "T", "幸": "Y", "則": "N", "壮": "S", "寛": "H", "久": "H", "英": "H", "槙": "S", "毅": "T", "七": "N", "伸": "S", "忠": "T", "光": "M", "宏": "H", "郁": "F", "佳": "Y", "惇": "A", "諒": "R", "知": "T", "麻": "M", "柚": "Y", "友": "T", "修": "S", "有": "Y", "廉": "R", "晃": "A", "高": "T", "紀": "N", "勇": "Y", "量": "R", "湧": "Y", "恭": "K", "大": "D", "新": "S", "正": "M", "昌": "M", "秀": "H", "哲": "T", "龍": "R", "竜": "R", "亮": "R", "良": "Y", "裕": "Y", "雅": "M", "智": "T", "純": "J", "愛": "A", "彩": "A", "咲": "S", "奈": "N", "菜": "N", "莉": "R", "凛": "R", "葵": "A", "樹": "I", "輝": "H", "匠": "T", "司": "T", "慎": "S", "進": "S", "敬": "K", "勝": "K", "剛": "T", "武": "T", "茂": "S", "実": "M", "稔": "M", "博": "H"};
+function splitName(n){const c=String(n||'').replace(/様.*$/,'').trim();const ps=c.split(/[\s　]+/).filter(Boolean);if(ps.length===2)return ps;
+  if(ps.length===1&&c.length>=3&&!/[ァ-ヶー]{3}/.test(c)){const sk=Object.keys(SUR_INI).filter(k=>c.startsWith(k)&&c.length>k.length).sort((a,b)=>b.length-a.length)[0];if(sk)return[sk,c.slice(sk.length)]}
+  return null}
+/* 頭文字:手入力 → 辞書 → 1文字目からの推定 の順 */
+function iniOf(part,k){if(KT.dict[part])return{v:KT.dict[part],src:'手入力'};const D=k?GIV_INI:SUR_INI;if(D[part])return{v:D[part],src:'辞書'};const v=(k?GIV1:SUR1)[part[0]]||initial(part);return v?{v,src:'推定'}:{v:'',src:''}}
 const suffixOf=n=>/事務所/.test(n)?'様事務所':/工場/.test(n)?'様工場':/寮/.test(n)?'様寮':'様邸';
 const isOff=r=>KT.off[r.id]?true:(r.reform&&!KT.dict['#on:'+r.id]);
 function ktDisplay(r){
   if(KT.over[r.id])return KT.over[r.id];
   if(!r.parts)return'';
-  const fi=KT.dict[r.parts[0]],gi=KT.dict[r.parts[1]];
+  const fi=iniOf(r.parts[0],0).v,gi=iniOf(r.parts[1],1).v;
   const sf=suffixOf(r.name);
   if(sf!=='様邸')return fi?fi+sf:'';   /* 事務所・工場などは苗字の頭文字だけ(例:K様事務所) */
   if(!fi||!gi)return'';
@@ -437,9 +447,9 @@ async function ktFetch(){
   }catch(e){msg.textContent='読み込めませんでした。URLが正しいか、スクリプトが「全員」に公開されているか確認してください。'}
 }
 function ktRender(){
-  $('#ktTable').innerHTML=ktRows.length?`<table class="ktt"><thead><tr><th>載せる</th><th>案件名</th><th>姓の読み</th><th>名の読み</th><th>紙面の表示</th><th>市町村</th><th>工期</th><th>工程</th></tr></thead><tbody>${ktRows.map((r,i)=>{
+  $('#ktTable').innerHTML=ktRows.length?`<table class="ktt"><thead><tr><th>載せる</th><th>案件名</th><th>姓</th><th>名</th><th>紙面の表示</th><th>市町村</th><th>工期</th><th>工程</th></tr></thead><tbody>${ktRows.map((r,i)=>{
     const disp=ktDisplay(r),stage=KT.stage[r.id]||r.auto,on=!isOff(r);
-    const rd=k=>r.parts?`<input type="text" data-kt="read" data-i="${i}" data-part="${k}" value="${esc(KT.dict[r.parts[k]]||'')}" placeholder="${esc(r.parts[k])}" class="${KT.dict[r.parts[k]]?'':'need'}" style="width:90px">`:'';
+    const rd=k=>{if(!r.parts)return'';const a=iniOf(r.parts[k],k);return`<input type="text" data-kt="read" data-i="${i}" data-part="${k}" value="${esc(a.v)}" title="${esc(r.parts[k])}(${a.src||'未入力'})" class="${a.v?(a.src==='推定'?'guess':''):'need'}" style="width:44px"> <small style="color:var(--muted)">${esc(r.parts[k])}</small>`};
     return`<tr class="${on?'':'off'}"><td><input type="checkbox" data-kt="on" data-i="${i}" ${on?'checked':''}></td><td>${esc(r.name)}${r.reform?'<br><small style="color:var(--muted)">リフォーム等?</small>':''}</td><td>${rd(0)}</td><td>${rd(1)}</td>
       <td><input type="text" data-kt="disp" data-i="${i}" value="${esc(disp)}" class="${disp?'':'need'}" placeholder="例:T.A様邸" style="width:120px"></td>
       <td><input type="text" data-kt="loc" data-i="${i}" value="${esc(r.loc)}" style="width:90px"></td><td style="white-space:nowrap">${r.range}</td>
@@ -480,9 +490,9 @@ function ktApply(){
   $('#ktModal').hidden=true;save();renderEditor();renderPreview();
 }
 const ktInput=e=>{const t=e.target,k=t.dataset.kt;if(!k||t.type==='checkbox'||t.tagName==='SELECT')return;const r=ktRows[+t.dataset.i];
-  if(k==='read'&&e.type==='change'){const part=r.parts[+t.dataset.part];const v=initial(t.value);if(v){KT.dict[part]=v;ktQ('d:'+part,v);t.value=v;t.classList.remove('need')}else if(!t.value.trim()){delete KT.dict[part];ktQ('d:'+part,'')}
+  if(k==='read'&&e.type==='change'){const part=r.parts[+t.dataset.part];const v=initial(t.value);if(v){KT.dict[part]=v;ktQ('d:'+part,v);t.value=v;t.classList.remove('need','guess')}else if(!t.value.trim()){delete KT.dict[part];ktQ('d:'+part,'');const a=iniOf(part,+t.dataset.part);t.value=a.v;t.classList.toggle('guess',a.src==='推定')}else{alert('読みは、カナかローマ字で入力してください(例:タカハシ、T)。');t.value=iniOf(part,+t.dataset.part).v}
     const di=$(`[data-kt="disp"][data-i="${t.dataset.i}"]`);if(di&&!KT.over[r.id]){di.value=ktDisplay(r);di.classList.toggle('need',!di.value)}
-    ktRows.forEach((o,j)=>{if(j!==+t.dataset.i&&o.parts&&o.parts.includes(part)){$(`[data-kt="read"][data-i="${j}"][data-part="${o.parts.indexOf(part)}"]`).value=KT.dict[part]||'';const dj=$(`[data-kt="disp"][data-i="${j}"]`);if(dj&&!KT.over[o.id]){dj.value=ktDisplay(o);dj.classList.toggle('need',!dj.value)}}})}
+    ktRows.forEach((o,j)=>{if(j!==+t.dataset.i&&o.parts&&o.parts.includes(part)){$(`[data-kt="read"][data-i="${j}"][data-part="${o.parts.indexOf(part)}"]`).value=iniOf(part,o.parts.indexOf(part)).v;const dj=$(`[data-kt="disp"][data-i="${j}"]`);if(dj&&!KT.over[o.id]){dj.value=ktDisplay(o);dj.classList.toggle('need',!dj.value)}}})}
   if(k==='disp'){const auto=(()=>{const o=KT.over[r.id];delete KT.over[r.id];const a=ktDisplay(r);if(o)KT.over[r.id]=o;return a})();if(t.value.trim()&&t.value.trim()!==auto){KT.over[r.id]=t.value.trim();ktQ('o:'+r.id,KT.over[r.id])}else if(KT.over[r.id]!==undefined){delete KT.over[r.id];ktQ('o:'+r.id,'')}t.classList.toggle('need',!t.value.trim())}
   if(k==='loc')r.loc=t.value;
   saveKT();};
@@ -701,7 +711,7 @@ function compress(file,max=1800){return new Promise((res,rej)=>{const r=new File
   const x=c.getContext('2d');const png=/png/.test(file.type);if(!png){x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height)}x.drawImage(im,0,0,c.width,c.height);
   res(c.toDataURL(png?'image/png':'image/jpeg',.86))};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(file)})}
 const KMAP={A:'アァ',I:'イィ',U:'ウゥ',E:'エェ',O:'オォヲ',K:'カキクケコ',G:'ガギグゲゴ',S:'サシスセソ',Z:'ザズゼゾヅ',J:'ジヂ',T:'タツテト',C:'チ',D:'ダデド',N:'ナニヌネノ',H:'ハヒヘホ',F:'フ',B:'バビブベボ',P:'パピプペポ',M:'マミムメモ',Y:'ヤユヨャュョ',R:'ラリルレロ',W:'ワ',V:'ヴ'};
-function initial(s){s=(s||'').trim();if(!s)return'';let c=s[0];if(/[a-z]/i.test(c))return c.toUpperCase();const n=c.charCodeAt(0);if(n>=0x3041&&n<=0x3096)c=String.fromCharCode(n+0x60);for(const[k,v]of Object.entries(KMAP))if(v.includes(c))return k;return null}
+function initial(s){s=String(s||'').normalize('NFKC').trim();if(!s)return'';let c=s[0];if(/[a-z]/i.test(c))return c.toUpperCase();const n=c.charCodeAt(0);if(n>=0x3041&&n<=0x3096)c=String.fromCharCode(n+0x60);for(const[k,v]of Object.entries(KMAP))if(v.includes(c))return k;return null}
 function nextIssue(){const m=S.meta;fh=null;DB.set('fileHandle',null).catch(()=>{});ui.fileDirty=false;setTimeout(fileStatus);const i=MONTHS.indexOf(+m.month);if(i===MONTHS.length-1||i<0){m.year=+m.year+1;m.month=1}else m.month=MONTHS[i+1];m.noAuto=true;m.no=calcNo(m.year,m.month)}
 
 /* ============ イベント ============ */
@@ -786,7 +796,7 @@ window.addEventListener('afterprint',renderPreview);
 })();
 
 /* ============ 自動更新チェック(GitHub Pagesで開いている場合) ============ */
-const APP_VERSION='2026.12.15-2';
+const APP_VERSION='2026.12.15-3';
 async function checkUpdate(){
   if(!/^https?:/.test(location.protocol))return;
   try{const r=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'});if(!r.ok)return;
